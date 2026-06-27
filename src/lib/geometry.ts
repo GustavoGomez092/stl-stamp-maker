@@ -32,27 +32,42 @@ function roundedRectShape(w: number, h: number, r: number): THREE.Shape {
   return s
 }
 
+export function computeBaseFootprint(
+  bbox: Bbox, shape: BaseShape, margin: number,
+): { width: number; height: number } {
+  const w = bbox.width + margin * 2
+  const h = bbox.height + margin * 2
+  if (shape === 'round') {
+    const d = Math.hypot(bbox.width, bbox.height) + margin * 2
+    return { width: d, height: d }
+  }
+  if (shape === 'square') {
+    const side = Math.max(w, h)
+    return { width: side, height: side }
+  }
+  return { width: w, height: h }
+}
+
 export function buildBase(
   bbox: Bbox, shape: BaseShape, margin: number, thickness: number,
   curveSegments: number,
 ): THREE.BufferGeometry {
   let geom: THREE.BufferGeometry
-  const w = bbox.width + margin * 2
-  const h = bbox.height + margin * 2
+  // Derive footprint from the shared helper so the readout and mesh never drift.
+  const { width, height } = computeBaseFootprint(bbox, shape, margin)
   if (shape === 'round') {
-    // radius covers entire bounding box diagonal half + margin
-    const radius = Math.hypot(bbox.width, bbox.height) / 2 + margin
+    const radius = width / 2
     geom = new THREE.CylinderGeometry(radius, radius, thickness, Math.max(24, curveSegments * 2))
     geom.rotateX(Math.PI / 2) // cylinder axis Y → Z
     geom.translate(0, 0, -thickness / 2) // top face at z=0
   } else if (shape === 'square') {
-    const side = Math.max(w, h)
+    const side = width
     geom = new THREE.BoxGeometry(side, side, thickness)
     geom.translate(0, 0, -thickness / 2) // top face at z=0
   } else {
     // 'aspect' — rounded-rect footprint matching bbox proportions
-    const r = Math.min(w, h) * 0.12
-    geom = new THREE.ExtrudeGeometry(roundedRectShape(w, h, r), {
+    const r = Math.min(width, height) * 0.12
+    geom = new THREE.ExtrudeGeometry(roundedRectShape(width, height, r), {
       depth: thickness, bevelEnabled: false, curveSegments,
     })
     geom.translate(0, 0, -thickness) // ExtrudeGeometry base at z=0, top at z=thickness → shift top to z=0
@@ -63,20 +78,23 @@ export function buildBase(
 
 export function buildHandle(height: number, diameter: number): THREE.BufferGeometry {
   const r = diameter / 2
-  // knob: cylinder neck + hemisphere cap
-  const neckH = Math.max(0, height - r) // remaining height after reserving r for the dome
-  const capR = r                         // cap equals neck top radius → seamless full-width dome
+  const capH = Math.min(r, height)        // dome height; <= total height
+  const neckH = height - capH             // remaining height is the cylindrical neck (>= 0)
 
-  const neck = new THREE.CylinderGeometry(r, r * 0.9, neckH, 48)
-  neck.translate(0, neckH / 2, 0) // bottom of neck at y=0, top at y=neckH
+  const parts: THREE.BufferGeometry[] = []
+  if (neckH > 1e-6) {
+    const neck = new THREE.CylinderGeometry(r, r * 0.9, neckH, 48)
+    neck.translate(0, neckH / 2, 0)       // neck base at y=0, top at y=neckH
+    parts.push(neck)
+  }
+  const cap = new THREE.SphereGeometry(r, 48, 24, 0, Math.PI * 2, 0, Math.PI / 2)
+  if (capH !== r) cap.scale(1, capH / r, 1) // squash dome to capH tall while keeping radius r
+  cap.translate(0, neckH, 0)              // cap equator (radius r) meets neck top → seamless
+  parts.push(cap)
 
-  const cap = new THREE.SphereGeometry(capR, 48, 24, 0, Math.PI * 2, 0, Math.PI / 2)
-  cap.translate(0, neckH, 0) // cap equator at y=neckH, north pole at y=neckH+capR
-
-  const merged = mergeGeoms([neck, cap])
-  merged.rotateX(Math.PI / 2)     // Y-up → +Z-up; y-extent becomes z-extent
-  merged.translate(0, 0, -height) // shift so tip is at z=-(neckH+capR)≤0, base at z=-height+(height-neckH-capR)…
-  // After rotation: z in [0, neckH+capR] → after translate: z in [-height, neckH+capR-height] ≤ 0 ✓
+  const merged = parts.length === 1 ? parts[0] : mergeGeoms(parts)
+  merged.rotateX(Math.PI / 2)            // Y-up → +Z-up; total y-extent [0,height] → z
+  merged.translate(0, 0, -height)        // now z in [-height, 0]
   merged.computeVertexNormals()
   return merged
 }
@@ -109,6 +127,7 @@ export function assembleStamp(
   const base = buildBase(bbox, params.baseShape, params.baseMargin, params.baseThickness, params.curveSegments)
   const design = buildDesign(shapes, params.reliefDepth, params.curveSegments)
   const handle = buildHandle(params.handleHeight, params.handleDiameter)
+  let cutter: THREE.BufferGeometry | null = null
 
   const baseBrush = new Brush(base)
   baseBrush.updateMatrixWorld(true)
@@ -121,7 +140,7 @@ export function assembleStamp(
     faceBrush = evaluator.evaluate(baseBrush, designBrush, ADDITION)
   } else {
     // Recessed: cut the design pocket into the top of the base
-    const cutter = design.clone()
+    cutter = design.clone()
     cutter.translate(0, 0, -params.reliefDepth) // sink design into base top surface
     const cutterBrush = new Brush(cutter)
     cutterBrush.updateMatrixWorld(true)
@@ -136,5 +155,14 @@ export function assembleStamp(
   const out = stampBrush.geometry
   applyScale(out, params.scale)
   out.computeVertexNormals()
+
+  // Dispose all intermediate geometries (operands + intermediate CSG result).
+  // The returned `out` geometry is intentionally NOT disposed.
+  base.dispose()
+  design.dispose()
+  handle.dispose()
+  cutter?.dispose()
+  if (faceBrush.geometry !== out) faceBrush.geometry.dispose()
+
   return out
 }

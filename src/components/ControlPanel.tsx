@@ -8,6 +8,7 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select'
 import { UploadZone } from './UploadZone'
+import type { ReliefMode, BaseShape } from '@/lib/params'
 
 function NumberSlider({
   label, value, min, max, step, onChange, suffix = 'mm',
@@ -27,6 +28,7 @@ export function ControlPanel() {
   const params = useStampStore((s) => s.params)
   const setParam = useStampStore((s) => s.setParam)
   const geometry = useStampStore((s) => s.geometry)
+  const footprint = useStampStore((s) => s.footprint)
 
   return (
     <div className="w-80 shrink-0 h-full overflow-y-auto border-r p-4 space-y-5">
@@ -34,7 +36,7 @@ export function ControlPanel() {
 
       <div className="space-y-2">
         <Label>Relief mode</Label>
-        <Select value={params.reliefMode} onValueChange={(v) => setParam('reliefMode', v as any)}>
+        <Select value={params.reliefMode} onValueChange={(v) => setParam('reliefMode', v as ReliefMode)}>
           <SelectTrigger><SelectValue /></SelectTrigger>
           <SelectContent>
             <SelectItem value="raised">Raised</SelectItem>
@@ -46,7 +48,7 @@ export function ControlPanel() {
 
       <div className="space-y-2">
         <Label>Base shape</Label>
-        <Select value={params.baseShape} onValueChange={(v) => setParam('baseShape', v as any)}>
+        <Select value={params.baseShape} onValueChange={(v) => setParam('baseShape', v as BaseShape)}>
           <SelectTrigger><SelectValue /></SelectTrigger>
           <SelectContent>
             <SelectItem value="aspect">Match aspect</SelectItem>
@@ -66,6 +68,23 @@ export function ControlPanel() {
         <Switch checked={params.mirror} onCheckedChange={(v) => setParam('mirror', v)} />
       </div>
 
+      <div className="space-y-1">
+        <Label>Footprint width (mm)</Label>
+        <input
+          type="number"
+          min={0}
+          step={1}
+          disabled={!footprint}
+          value={footprint ? Math.round(footprint.width * 100) / 100 : ''}
+          onChange={(e) => {
+            const v = Number(e.target.value)
+            if (!footprint || !(v > 0)) return
+            setParam('scale', params.scale * (v / footprint.width))
+            setParam('footprintWidth', v)
+          }}
+          className="w-full rounded border bg-background px-2 py-1 text-sm"
+        />
+      </div>
       <NumberSlider label="Scale" value={params.scale} min={0.1} max={5} step={0.1} suffix="×" onChange={(v) => setParam('scale', v)} />
       <NumberSlider label="Curve quality" value={params.curveSegments} min={2} max={48} step={1} suffix=" seg" onChange={(v) => setParam('curveSegments', v)} />
 

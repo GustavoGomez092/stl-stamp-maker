@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { buildBase, buildHandle, applyScale } from './geometry'
+import { buildBase, buildHandle, applyScale, computeBaseFootprint } from './geometry'
 import type { Bbox } from './svg'
 
 const bbox: Bbox = { minX: -20, minY: -10, maxX: 20, maxY: 10, width: 40, height: 20 }
@@ -45,6 +45,24 @@ describe('buildHandle', () => {
     g.computeBoundingBox()
     expect(g.boundingBox!.max.z).toBeLessThanOrEqual(0.01)
     expect(g.boundingBox!.min.z).toBeGreaterThanOrEqual(-20 - 0.01)
+  })
+
+  it('handle never protrudes past z=0 even when diameter > 2*height', () => {
+    const g = buildHandle(5, 25)
+    g.computeBoundingBox()
+    expect(g.boundingBox!.max.z).toBeLessThanOrEqual(0.01)
+    expect(g.boundingBox!.min.z).toBeGreaterThanOrEqual(-5 - 0.01)
+  })
+})
+
+describe('computeBaseFootprint', () => {
+  it('computeBaseFootprint includes margin and matches shape', () => {
+    const bb = { minX: -20, minY: -10, maxX: 20, maxY: 10, width: 40, height: 20 }
+    expect(computeBaseFootprint(bb, 'aspect', 5)).toEqual({ width: 50, height: 30 })
+    expect(computeBaseFootprint(bb, 'square', 5)).toEqual({ width: 50, height: 50 })
+    const round = computeBaseFootprint(bb, 'round', 5)
+    expect(round.width).toBeCloseTo(Math.hypot(40, 20) + 10, 5)
+    expect(round.width).toBe(round.height)
   })
 })
 

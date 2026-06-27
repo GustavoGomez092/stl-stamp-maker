@@ -1,8 +1,8 @@
 import { create } from 'zustand'
 import * as THREE from 'three'
 import { DEFAULT_PARAMS, type StampParams } from '@/lib/params'
-import { parseSvg, normalizeShapes } from '@/lib/svg'
-import { assembleStamp } from '@/lib/geometry'
+import { parseSvg, normalizeShapes, type Bbox } from '@/lib/svg'
+import { assembleStamp, computeBaseFootprint } from '@/lib/geometry'
 
 interface StampState {
   params: StampParams
@@ -16,6 +16,15 @@ interface StampState {
   reset: () => void
 }
 
+// Module-level cache for normalized shapes, keyed by the inputs that affect them.
+// Lives outside the store so reads/writes never trigger renders.
+type Normalized = { shapes: THREE.Shape[]; bbox: Bbox }
+const normalizedCache = new Map<string, Normalized>()
+
+// Module-level timer so only setParam-triggered rebuilds are debounced.
+let rebuildTimer: ReturnType<typeof setTimeout> | null = null
+const DEBOUNCE_MS = 120
+
 export const useStampStore = create<StampState>((set, get) => ({
   params: { ...DEFAULT_PARAMS },
   svgText: null,
@@ -25,14 +34,22 @@ export const useStampStore = create<StampState>((set, get) => ({
 
   setParam: (key, value) => {
     set((s) => ({ params: { ...s.params, [key]: value } }))
-    if (get().svgText) get().rebuild()
+    if (get().svgText) {
+      if (rebuildTimer) clearTimeout(rebuildTimer)
+      rebuildTimer = setTimeout(() => {
+        rebuildTimer = null
+        get().rebuild()
+      }, DEBOUNCE_MS)
+    }
   },
 
   loadSvgText: (text) => {
     try {
       const shapes = parseSvg(text)
       if (shapes.length === 0) {
-        set({ error: 'No fillable shapes found in this SVG.', svgText: text })
+        // Do NOT store svgText: a later setParam must not rebuild over an empty
+        // shape set and clobber this message with a generic build error.
+        set({ error: 'No fillable shapes found in this SVG.', svgText: null })
         return
       }
       set({ svgText: text, error: null })
@@ -45,19 +62,32 @@ export const useStampStore = create<StampState>((set, get) => ({
     const { svgText, params } = get()
     if (!svgText) return
     try {
-      const shapes = parseSvg(svgText)
-      const normalized = normalizeShapes(shapes, params.mirror)
+      const key = `${svgText}::${params.mirror}::${params.curveSegments}`
+      let normalized = normalizedCache.get(key)
+      if (!normalized) {
+        normalized = normalizeShapes(parseSvg(svgText), params.mirror, params.curveSegments)
+        normalizedCache.set(key, normalized)
+      }
       const geometry = assembleStamp(params, normalized)
-      const fw = normalized.bbox.width * params.scale
-      const fh = normalized.bbox.height * params.scale
-      set({ geometry, footprint: { width: fw, height: fh }, error: null })
+      // Free the GPU resources of the geometry we are replacing.
+      get().geometry?.dispose()
+      const fp = computeBaseFootprint(normalized.bbox, params.baseShape, params.baseMargin)
+      set({
+        geometry,
+        footprint: { width: fp.width * params.scale, height: fp.height * params.scale },
+        error: null,
+      })
     } catch (e) {
       set({ error: `Failed to build model: ${(e as Error).message}` })
     }
   },
 
-  reset: () => set({
-    params: { ...DEFAULT_PARAMS }, svgText: null, error: null,
-    geometry: null, footprint: null,
-  }),
+  reset: () => {
+    if (rebuildTimer) { clearTimeout(rebuildTimer); rebuildTimer = null }
+    get().geometry?.dispose()
+    set({
+      params: { ...DEFAULT_PARAMS }, svgText: null, error: null,
+      geometry: null, footprint: null,
+    })
+  },
 }))
