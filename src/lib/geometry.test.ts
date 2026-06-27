@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest'
-import { buildBase, buildHandle, applyScale, computeBaseFootprint } from './geometry'
+import { buildBase, buildHandle, applyScale, computeBaseFootprint, assembleStamp } from './geometry'
+import { parseSvg, normalizeShapes } from './svg'
+import { DEFAULT_PARAMS } from './params'
+import complexSvg from './__fixtures__/complex.svg?raw'
 import type { Bbox } from './svg'
 
 const bbox: Bbox = { minX: -20, minY: -10, maxX: 20, maxY: 10, width: 40, height: 20 }
@@ -74,5 +77,53 @@ describe('applyScale', () => {
     const after = size(g)
     expect(after.x).toBeCloseTo(before.x * 2, 1)
     expect(after.z).toBeCloseTo(before.z * 2, 1)
+  })
+})
+
+describe('assembleStamp with complex self-intersecting SVG', () => {
+  // Regression: a real line-drawing logo (overlapping, self-intersecting paths)
+  // previously froze the app because raised relief unioned the design via CSG.
+  // The 15s timeouts below fail (rather than hang forever) if CSG is reintroduced.
+  const loadComplex = () =>
+    normalizeShapes(parseSvg(complexSvg), DEFAULT_PARAMS.mirror, DEFAULT_PARAMS.curveSegments)
+
+  it('assembles raised relief without hanging (merge, not CSG union)', () => {
+    const norm = loadComplex()
+    const g = assembleStamp({ ...DEFAULT_PARAMS, reliefMode: 'raised' }, norm)
+    expect(g.getAttribute('position').count / 3).toBeGreaterThan(0)
+  }, 15000)
+
+  it('refuses recessed mode for an over-detailed design instead of hanging', () => {
+    const norm = loadComplex()
+    expect(() =>
+      assembleStamp({ ...DEFAULT_PARAMS, reliefMode: 'recessed' }, norm),
+    ).toThrow(/too detailed for recessed/i)
+  }, 15000)
+})
+
+describe('handle scaling and minimum stamp height', () => {
+  const SQUARE = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect x="10" y="10" width="80" height="80"/></svg>'
+  const norm = () => normalizeShapes(parseSvg(SQUARE), true, 8)
+  const zSpan = (g: ReturnType<typeof assembleStamp>) => {
+    g.computeBoundingBox()
+    return g.boundingBox!.max.z - g.boundingBox!.min.z
+  }
+
+  it('total stamp height meets the minimum height floor', () => {
+    const g = assembleStamp({ ...DEFAULT_PARAMS, scale: 1 }, norm())
+    expect(zSpan(g)).toBeGreaterThanOrEqual(DEFAULT_PARAMS.minStampHeight - 0.5)
+  })
+
+  it('handle grows with the footprint instead of staying fixed', () => {
+    const small = zSpan(assembleStamp({ ...DEFAULT_PARAMS, scale: 0.5 }, norm()))
+    const large = zSpan(assembleStamp({ ...DEFAULT_PARAMS, scale: 4 }, norm()))
+    expect(large).toBeGreaterThan(small * 2)
+  })
+
+  it('scale resizes the footprint but not the relief depth (true mm Z)', () => {
+    const g = assembleStamp({ ...DEFAULT_PARAMS, scale: 0.5, reliefDepth: 2 }, norm())
+    g.computeBoundingBox()
+    // raised relief top sits at reliefDepth above z=0 regardless of XY scale
+    expect(g.boundingBox!.max.z).toBeCloseTo(2, 1)
   })
 })

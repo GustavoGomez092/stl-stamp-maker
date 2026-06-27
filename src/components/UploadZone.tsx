@@ -32,8 +32,11 @@ export function UploadZone() {
         className="border-2 border-dashed rounded-lg p-6 text-center cursor-pointer hover:bg-muted/50"
       >
         <p className="text-sm text-muted-foreground">Drop an SVG here or click to upload</p>
+        {/* No `accept` filter: macOS reports SVG UTIs inconsistently, which made
+            the native picker grey out valid .svg files. We validate by
+            extension in handleFile instead. */}
         <input
-          ref={inputRef} type="file" accept=".svg,image/svg+xml" className="hidden"
+          ref={inputRef} type="file" className="hidden"
           onChange={(e) => e.target.files?.[0] && handleFile(e.target.files[0])}
         />
       </div>

@@ -60,8 +60,17 @@ export function ControlPanel() {
       <NumberSlider label="Base margin" value={params.baseMargin} min={0} max={20} step={0.5} onChange={(v) => setParam('baseMargin', v)} />
       <NumberSlider label="Base thickness" value={params.baseThickness} min={1} max={15} step={0.5} onChange={(v) => setParam('baseThickness', v)} />
 
-      <NumberSlider label="Handle height" value={params.handleHeight} min={5} max={60} step={1} onChange={(v) => setParam('handleHeight', v)} />
-      <NumberSlider label="Handle diameter" value={params.handleDiameter} min={5} max={60} step={1} onChange={(v) => setParam('handleDiameter', v)} />
+      <NumberSlider
+        label="Handle size" suffix="% of stamp"
+        value={Math.round(params.handleDiameterFrac * 100)}
+        min={20} max={100} step={5}
+        onChange={(v) => setParam('handleDiameterFrac', v / 100)}
+      />
+      <NumberSlider
+        label="Min stamp height" value={params.minStampHeight}
+        min={10} max={80} step={1}
+        onChange={(v) => setParam('minStampHeight', v)}
+      />
 
       <div className="flex items-center justify-between">
         <Label>Mirror (for correct impression)</Label>

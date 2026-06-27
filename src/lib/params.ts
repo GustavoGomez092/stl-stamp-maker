@@ -8,13 +8,15 @@ export interface StampParams {
 
   baseShape: BaseShape
   baseMargin: number       // mm
-  baseThickness: number    // mm
+  baseThickness: number    // mm (true mm — NOT affected by scale)
 
-  handleHeight: number     // mm
-  handleDiameter: number   // mm
+  // Handle auto-scales with the stamp: its diameter is a fraction of the
+  // (final) footprint's smaller side, so it always looks proportional.
+  handleDiameterFrac: number // 0..1 of min(footprint width, height)
+  minStampHeight: number     // mm — total stamp height floor (base + handle)
 
   footprintWidth: number   // mm — target final footprint width
-  scale: number            // uniform multiplier
+  scale: number            // multiplier applied to the XY footprint only
 
   curveSegments: number    // curve tessellation detail
 }
@@ -26,10 +28,10 @@ export const DEFAULT_PARAMS: StampParams = {
 
   baseShape: 'aspect',
   baseMargin: 3,
-  baseThickness: 4,
+  baseThickness: 6,
 
-  handleHeight: 20,
-  handleDiameter: 25,
+  handleDiameterFrac: 0.5,
+  minStampHeight: 40,
 
   footprintWidth: 40,
   scale: 1,
