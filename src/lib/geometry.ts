@@ -64,9 +64,8 @@ export function buildBase(
 export function buildHandle(height: number, diameter: number): THREE.BufferGeometry {
   const r = diameter / 2
   // knob: cylinder neck + hemisphere cap
-  const neckH = height * 0.6
-  // Cap radius clamped so total height (neckH + capR) never exceeds 'height'
-  const capR = Math.min(r, height - neckH)
+  const neckH = Math.max(0, height - r) // remaining height after reserving r for the dome
+  const capR = r                         // cap equals neck top radius → seamless full-width dome
 
   const neck = new THREE.CylinderGeometry(r, r * 0.9, neckH, 48)
   neck.translate(0, neckH / 2, 0) // bottom of neck at y=0, top at y=neckH

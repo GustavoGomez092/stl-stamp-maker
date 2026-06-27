@@ -42,6 +42,9 @@ describe('buildHandle', () => {
     expect(s.z).toBeGreaterThan(0)
     expect(s.z).toBeLessThanOrEqual(20 + 0.01)
     expect(s.x).toBeCloseTo(25, 0)
+    g.computeBoundingBox()
+    expect(g.boundingBox!.max.z).toBeLessThanOrEqual(0.01)
+    expect(g.boundingBox!.min.z).toBeGreaterThanOrEqual(-20 - 0.01)
   })
 })
 
